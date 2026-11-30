@@ -1,0 +1,18 @@
+.git/
+.github/
+.husky/
+.env
+.env.*
+*.md
+docker-compose*.yml
+node_modules/
+dist/
+coverage/
+infra/
+.DS_Store
+.idea/
+.vscode/
+
+# 작업 도구 상태 파일 (이미지에 넣지 않는다)
+**/.omc
+**/.claude

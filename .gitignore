@@ -35,3 +35,7 @@ CLAUDE.md
 .claude-notes/
 
 .kombai/
+
+# 작업 도구 상태 파일 (어느 폴더에 생겨도 무시)
+.omc/
+.claude/

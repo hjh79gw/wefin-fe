@@ -1,0 +1,96 @@
+# nginx 공식 이미지가 시작할 때 ${BACKEND_1}, ${BACKEND_2}, ${NGINX_LISTEN}을 환경 변수 값으로 바꿔 넣어요.
+
+# Cloudflare를 거쳐 온 요청이면 원래 프로토콜(https)을, 아니면 지금 프로토콜을 넘겨요.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+# 웹소켓 업그레이드 요청일 때만 Connection: upgrade를 보내요.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
+# 액티브-스탠바이: 평소에는 backend-1만 받고, backend-1이 죽었을 때만 backend-2로 보내요.
+# backend-1이 배치와 실시간 시세(KIS 웹소켓)를 맡고, 웹소켓 메시지가 서버 메모리 안에서만 전달되기 때문이에요.
+upstream backend_api {
+    server ${BACKEND_1} max_fails=3 fail_timeout=10s;
+    server ${BACKEND_2} backup;
+}
+
+server {
+    listen ${NGINX_LISTEN};
+    server_name _;
+    client_max_body_size 20m;
+    server_tokens off;
+
+    # 서버에서는 cloudflared가 같은 VM(127.0.0.1)에서 접속해요.
+    # 그때만 Cloudflare가 붙여 준 사용자 실제 IP(CF-Connecting-IP)를 사용자 주소로 써요.
+    set_real_ip_from 127.0.0.1;
+    real_ip_header CF-Connecting-IP;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # 경로 파라미터(; 와 인코딩된 %3B)는 이 서비스에서 쓰지 않아요. /api/admin;x/... 같은 우회 시도를 앞에서 막아요.
+    # (백엔드 Spring Security도 ;를 거부하지만 한 겹에만 기대지 않으려고요)
+    # $uri는 쿼리 문자열을 뺀 경로이고 %3B를 ;로 풀어 둔 값이라, 검색어에 ;가 있어도 막지 않아요.
+    if ($uri ~ ";") {
+        return 400;
+    }
+
+    # 관리자 API(배치 수동 실행 등)는 바깥에 열지 않아요.
+    # 필요하면 backend VM 안에서 curl http://127.0.0.1:8000/api/admin/... 로 직접 실행해요.
+    # nginx가 정규화한 경로 기준이라 //api/admin, %2F, /api/./admin 같은 변형도 여기서 걸려요.
+    location ~* ^/api/+admin(/|$) {
+        return 403;
+    }
+
+    location /api/ {
+        proxy_pass http://backend_api;
+        # 백엔드에 연결하지 못하거나 응답이 없을 때만 다른 서버(backup)로 넘겨요.
+        # 앱이 외부 API 장애로 직접 돌려주는 502/503에는 넘기지 않아요 (같은 요청이 backup에서 또 실행되고,
+        # backend-1이 장애로 표시돼 실시간 시세가 꺼진 backend-2로 모든 요청이 몰리기 때문이에요)
+        proxy_next_upstream error timeout;
+        proxy_next_upstream_tries 2;
+        # backend-1 VM이 멈춰 응답이 없을 때 오래 기다리지 않고 backup으로 넘겨요
+        proxy_connect_timeout 3s;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+    }
+
+    # 실시간 시세·게임·채팅 (STOMP over SockJS). /ws/info 같은 일반 요청과 웹소켓 업그레이드를 모두 받아요.
+    location = /ws {
+        return 404;
+    }
+    location /ws/ {
+        proxy_pass http://backend_api;
+        proxy_connect_timeout 3s;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        # 연결을 오래 유지해요. 그사이 STOMP heartbeat가 오가요.
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        proxy_buffering off;
+    }
+
+    # 빌드 파일은 이름에 해시가 붙어 있어 오래 캐시해도 돼요.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location / {
+        # index.html은 새 배포가 바로 보이도록 캐시하지 않아요.
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}
