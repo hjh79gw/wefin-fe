@@ -1,6 +1,6 @@
 name: Deploy - dev (on-prem)
 
-# dev에 머지되면: 이미지 빌드(amd64) -> GHCR -> Tailscale로 management 접속 -> frontend 배포 -> 디스코드 알림
+# dev에 머지되면: 이미지 빌드(amd64) -> Docker Hub -> Tailscale로 management 접속 -> frontend 배포 -> 디스코드 알림
 on:
   push:
     branches: [dev]
@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -36,11 +35,11 @@ jobs:
             -v "$PWD/nginx/templates:/etc/nginx/templates:ro" \
             nginx:1.27-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh && nginx -t'
 
+      # 이미지는 Docker Hub(docker.io/hjh79gw)에 올린다. CI를 GitHub 밖으로 옮겨도 창고는 그대로 쓰려고
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: hjh79gw
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -48,8 +47,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/hjh79gw/wefin-fe:${{ steps.tag.outputs.tag }}
-            ghcr.io/hjh79gw/wefin-fe:dev
+            docker.io/hjh79gw/wefin-fe:${{ steps.tag.outputs.tag }}
+            docker.io/hjh79gw/wefin-fe:dev
           # 결제(Toss) 클라이언트 키: 브라우저에 공개되는 키라 secret이 아닌 저장소 변수(vars)로 둔다
           build-args: |
             VITE_TOSS_CLIENT_KEY=${{ vars.VITE_TOSS_CLIENT_KEY }}

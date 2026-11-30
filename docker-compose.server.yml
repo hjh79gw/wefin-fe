@@ -1,5 +1,5 @@
 # 서버(frontend VM)용. 로컬 개발은 pnpm dev를 쓴다.
-# 이미지는 GitHub Actions가 GHCR에 올린 것을 받아서 쓴다 (서버에서 빌드하지 않음).
+# 이미지는 GitHub Actions가 Docker Hub에 올린 것을 받아서 쓴다 (서버에서 빌드하지 않음).
 #
 # 실행 (frontend VM의 /opt/wefin/wefin-fe 에서):
 #   docker compose -f docker-compose.server.yml pull
@@ -10,7 +10,7 @@
 
 services:
   frontend:
-    image: ghcr.io/hjh79gw/wefin-fe:${IMAGE_TAG:-dev}
+    image: docker.io/hjh79gw/wefin-fe:${IMAGE_TAG:-dev}
     network_mode: host
     environment:
       BACKEND_1: ${BACKEND_1:-10.10.2.31:8000}
