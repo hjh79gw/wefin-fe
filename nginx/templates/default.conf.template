@@ -1,4 +1,4 @@
-# nginx 공식 이미지가 시작할 때 ${BACKEND_1}, ${BACKEND_2}, ${NGINX_LISTEN}을 환경 변수 값으로 바꿔 넣어요.
+# nginx 공식 이미지가 시작할 때 ${BACKEND_1}, ${BACKEND_2}, ${NGINX_LISTEN}, ${ADMIN_LISTEN}을 환경 변수 값으로 바꿔 넣어요.
 
 # Cloudflare를 거쳐 온 요청이면 원래 프로토콜(https)을, 아니면 지금 프로토콜을 넘겨요.
 map $http_x_forwarded_proto $forwarded_proto {
@@ -41,10 +41,17 @@ server {
     }
 
     # 관리자 API(배치 수동 실행 등)는 바깥에 열지 않아요.
-    # 필요하면 backend VM 안에서 curl http://127.0.0.1:8000/api/admin/... 로 직접 실행해요.
+    # 관리자는 아래 관리자용 server(${ADMIN_LISTEN})로만 들어와요.
     # nginx가 정규화한 경로 기준이라 //api/admin, %2F, /api/./admin 같은 변형도 여기서 걸려요.
     location ~* ^/api/+admin(/|$) {
         return 403;
+    }
+
+    # 관리자 화면(/admin)도 바깥에서는 없는 페이지로 보이게 해요.
+    # 화면 라우터가 대소문자를 가리지 않아 /Admin 으로도 열리므로 여기서도 가리지 않아요(~*).
+    # /administrator 같은 다른 경로는 건드리지 않아요.
+    location ~* ^/+admin(/|$) {
+        return 404;
     }
 
     location /api/ {
@@ -90,6 +97,48 @@ server {
 
     location / {
         # index.html은 새 배포가 바로 보이도록 캐시하지 않아요.
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}
+
+# 관리자용 server. 바깥(Cloudflare)과 이어지지 않아요.
+# 기본값 127.0.0.1:8081은 이 VM 자신만 닿을 수 있는 주소라 방화벽을 열 필요가 없어요.
+# 관리자는 SSH 터널로 이 VM 안에 들어와서 접속해요 (맥 → Tailscale → kvm-host → frontend VM).
+# 여기서는 /admin 화면과 /api/admin 을 막지 않아요. 관리자인지는 백엔드가 로그인 토큰으로 확인해요.
+server {
+    listen ${ADMIN_LISTEN};
+    server_name _;
+    client_max_body_size 20m;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    if ($uri ~ ";") {
+        return 400;
+    }
+
+    location /api/ {
+        proxy_pass http://backend_api;
+        proxy_next_upstream error timeout;
+        proxy_next_upstream_tries 2;
+        proxy_connect_timeout 3s;
+        # 수동 배치(크롤링, 요약 등)는 오래 걸려요. 기본 60초에서 끊기지 않게 늘려요.
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location / {
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }

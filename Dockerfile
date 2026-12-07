@@ -16,5 +16,8 @@ ENV VITE_TOSS_CLIENT_KEY=$VITE_TOSS_CLIENT_KEY
 RUN pnpm build
 
 FROM nginx:1.27-alpine
+# 관리자용 server가 받는 주소의 기본값. 값이 없으면 설정에 ${ADMIN_LISTEN}이 그대로 남아 nginx가 시작하지 못한다.
+# 127.0.0.1은 이 VM 자신만 닿을 수 있는 주소다 (서버 compose에 값을 따로 넣지 않아도 안전한 쪽으로 동작).
+ENV ADMIN_LISTEN=127.0.0.1:8081
 COPY nginx/templates /etc/nginx/templates
 COPY --from=build /app/dist /usr/share/nginx/html
