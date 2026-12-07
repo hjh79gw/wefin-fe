@@ -31,7 +31,7 @@ jobs:
       - name: Check nginx config
         run: |
           docker run --rm \
-            -e BACKEND_1=127.0.0.1:8000 -e BACKEND_2=127.0.0.1:8001 -e NGINX_LISTEN=80 \
+            -e BACKEND_1=127.0.0.1:8000 -e BACKEND_2=127.0.0.1:8001 -e NGINX_LISTEN=80 -e ADMIN_LISTEN=127.0.0.1:8081 \
             -v "$PWD/nginx/templates:/etc/nginx/templates:ro" \
             nginx:1.27-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh && nginx -t'
 
