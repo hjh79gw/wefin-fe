@@ -23,7 +23,6 @@ services:
       timeout: 5s
       retries: 6
     logging:
-      driver: json-file
+      driver: journald
       options:
-        max-size: "10m"
-        max-file: "3"
+        tag: "docker/{{.Name}}"
